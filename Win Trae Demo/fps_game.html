@@ -900,6 +900,24 @@
                 this.gameLoop();
             }
             
+            // 同步画布尺寸与 WebGL 视口
+            // 窗口缩放后 canvas.width/height 会变，但 gl 的视口不会自动跟随，
+            // 必须显式调用 gl.viewport，否则 3D 画面只渲染在旧视口区域（被裁切）
+            resize() {
+                if (!this.gl) return;
+                
+                this.width = this.canvas.width;
+                this.height = this.canvas.height;
+                
+                // 视口必须等于画布物理像素尺寸
+                this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+                
+                // 相机宽高比同步，避免缩放后画面拉伸变形
+                if (this.camera) {
+                    this.camera.aspect = this.width / this.height;
+                }
+            }
+            
             initShaders() {
                 // Vertex shader
                 const vertexShaderSource = `
@@ -2293,17 +2311,31 @@
         window.addEventListener('DOMContentLoaded', function() {
             const canvas = document.getElementById('game-canvas');
             
-            // Set canvas size
+            // Initialize game engine
+            const gameEngine = new GameEngine(canvas);
+            
+            // Set canvas size（含 devicePixelRatio 缩放 + WebGL 视口同步）
             function resizeCanvas() {
-                canvas.width = window.innerWidth;
-                canvas.height = window.innerHeight;
+                // dpr 上限取 2：3x 屏分配过大的 framebuffer 容易掉帧甚至崩溃
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const cssWidth = window.innerWidth;
+                const cssHeight = window.innerHeight;
+                
+                // 物理像素尺寸 = CSS 尺寸 × dpr（Retina 屏不发虚）
+                canvas.width = Math.max(1, Math.floor(cssWidth * dpr));
+                canvas.height = Math.max(1, Math.floor(cssHeight * dpr));
+                // CSS 显示尺寸与窗口保持一致
+                canvas.style.width = cssWidth + 'px';
+                canvas.style.height = cssHeight + 'px';
+                
+                // 同步 WebGL 视口与相机宽高比，否则缩放后画面被裁切/变形
+                if (gameEngine && typeof gameEngine.resize === 'function') {
+                    gameEngine.resize();
+                }
             }
             
             resizeCanvas();
             window.addEventListener('resize', resizeCanvas);
-            
-            // Initialize game engine
-            const gameEngine = new GameEngine(canvas);
             
             // Load default map
             gameEngine.loadMap('dust2');
