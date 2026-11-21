@@ -374,6 +374,9 @@
         let moves = 30;
         let isGameRunning = false;
         let selectedTile = null;
+        // 棋盘忙碌标志：交换回弹 / 消除下落动画期间锁定点击，
+        // 避免 drawBoard() 重建 DOM 后旧选中格丢失、点击被"吃掉"
+        let isBusy = false;
         let targetScore = 1000;
         
         // 初始化游戏
@@ -460,7 +463,8 @@
         
         // 选择 tile
         function selectTile(row, col) {
-            if (!isGameRunning) return;
+            // 动画结算期间锁定棋盘，防止点击被"吃掉"
+            if (!isGameRunning || isBusy) return;
             
             const tileElement = document.querySelector(`.tile[data-row="${row}"][data-col="${col}"]`);
             
@@ -479,19 +483,25 @@
                     // 检查是否形成匹配
                     const matches = findMatches();
                     if (matches.length > 0) {
-                        // 有匹配，处理消除
+                        // 有匹配，处理消除（整条消除/下落链期间锁定棋盘）
                         processMatches(matches);
+                        
+                        // 减少步数：只有真正形成匹配才扣步，无效交换不扣
+                        moves--;
+                        movesElement.textContent = moves;
                     } else {
-                        // 无匹配，交换回来
+                        // 无匹配，交换回来（回弹动画期间同样锁定棋盘）
+                        isBusy = true;
                         setTimeout(() => {
-                            swapTiles({ row, col }, firstTile);
-                            drawBoard();
+                            try {
+                                swapTiles({ row, col }, firstTile);
+                                drawBoard();
+                            } finally {
+                                // 异常路径也必须解锁，否则棋盘会被永久锁死
+                                isBusy = false;
+                            }
                         }, 300);
                     }
-                    
-                    // 减少步数
-                    moves--;
-                    movesElement.textContent = moves;
                     
                     // 检查游戏结束条件
                     checkGameOver();
@@ -577,58 +587,81 @@
         
         // 处理匹配
         function processMatches(matches) {
-            // 计算分数
-            let matchScore = 0;
-            matches.forEach(match => {
-                matchScore += match.length * 10;
-            });
+            // 锁定棋盘，直到整条"消除 -> 下落 -> 连锁"链结束
+            isBusy = true;
             
-            score += matchScore;
-            scoreElement.textContent = score;
-            
-            // 标记匹配的 tiles
-            const matchedTiles = [];
-            matches.forEach(match => {
-                if (match.direction === 'horizontal') {
-                    for (let i = 0; i < match.length; i++) {
-                        matchedTiles.push({ row: match.row, col: match.col + i });
-                    }
-                } else {
-                    for (let i = 0; i < match.length; i++) {
-                        matchedTiles.push({ row: match.row + i, col: match.col });
-                    }
-                }
-            });
-            
-            // 动画效果
-            matchedTiles.forEach(tile => {
-                const tileElement = document.querySelector(`.tile[data-row="${tile.row}"][data-col="${tile.col}"]`);
-                if (tileElement) {
-                    tileElement.classList.add('matching');
-                }
-            });
-            
-            // 延迟处理消除和下落
-            setTimeout(() => {
-                // 消除匹配的 tiles
-                matchedTiles.forEach(tile => {
-                    grid[tile.row][tile.col] = null;
+            try {
+                // 计算分数
+                let matchScore = 0;
+                matches.forEach(match => {
+                    matchScore += match.length * 10;
                 });
                 
-                // 处理下落
-                dropTiles();
+                score += matchScore;
+                scoreElement.textContent = score;
                 
-                // 检查是否有新的匹配
-                setTimeout(() => {
-                    const newMatches = findMatches();
-                    if (newMatches.length > 0) {
-                        processMatches(newMatches);
+                // 标记匹配的 tiles
+                const matchedTiles = [];
+                matches.forEach(match => {
+                    if (match.direction === 'horizontal') {
+                        for (let i = 0; i < match.length; i++) {
+                            matchedTiles.push({ row: match.row, col: match.col + i });
+                        }
                     } else {
-                        // 检查是否升级
-                        checkLevelUp();
+                        for (let i = 0; i < match.length; i++) {
+                            matchedTiles.push({ row: match.row + i, col: match.col });
+                        }
                     }
-                }, 300);
-            }, 500);
+                });
+                
+                // 动画效果
+                matchedTiles.forEach(tile => {
+                    const tileElement = document.querySelector(`.tile[data-row="${tile.row}"][data-col="${tile.col}"]`);
+                    if (tileElement) {
+                        tileElement.classList.add('matching');
+                    }
+                });
+                
+                // 延迟处理消除和下落
+                setTimeout(() => {
+                    let chained = false;
+                    try {
+                        // 消除匹配的 tiles
+                        matchedTiles.forEach(tile => {
+                            grid[tile.row][tile.col] = null;
+                        });
+                        
+                        // 处理下落
+                        dropTiles();
+                        
+                        // 检查是否有新的匹配
+                        setTimeout(() => {
+                            let handedOff = false;
+                            try {
+                                const newMatches = findMatches();
+                                if (newMatches.length > 0) {
+                                    // 连锁消除：解锁交给最内层处理
+                                    processMatches(newMatches);
+                                    handedOff = true;
+                                } else {
+                                    // 检查是否升级
+                                    checkLevelUp();
+                                }
+                            } finally {
+                                // 链末（或异常）在此解锁；连锁分支已移交，不会误解锁
+                                if (!handedOff) isBusy = false;
+                            }
+                        }, 300);
+                        chained = true;
+                    } finally {
+                        // 异常路径也必须解锁，否则棋盘会被永久锁死
+                        if (!chained) isBusy = false;
+                    }
+                }, 500);
+            } catch (err) {
+                isBusy = false;
+                throw err;
+            }
         }
         
         // 处理 tiles 下落
