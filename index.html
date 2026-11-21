@@ -156,6 +156,28 @@
     .c-fps     { --c1: #a3e635; --c2: #65a30d; }
     .c-sanguo  { --c1: #f87171; --c2: #b91c1c; }
 
+    /* ---------- 我的战绩 ---------- */
+    .record-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+        gap: 14px;
+    }
+    .record-card {
+        background: linear-gradient(180deg, var(--card) 0%, var(--bg-soft) 100%);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px 16px 14px;
+        transition: border-color .2s ease, transform .2s ease;
+    }
+    .record-card:hover { border-color: #33405e; transform: translateY(-2px); }
+    .record-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .record-icon { font-size: 18px; }
+    .record-name { font-size: 14px; font-weight: 700; }
+    .record-item { display: flex; justify-content: space-between; align-items: baseline; padding: 5px 0; }
+    .record-item + .record-item { border-top: 1px solid rgba(255, 255, 255, .04); }
+    .record-label { font-size: 12px; color: var(--text-dim); }
+    .record-value { font-size: 15px; font-weight: 700; color: var(--accent); }
+
     /* ---------- Misc ---------- */
     .misc-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
     .misc-link {
@@ -266,6 +288,13 @@
     </div>
 
     <div class="section-title">
+        <h2>我的战绩</h2>
+        <span>本地存档 · 各游戏最佳成绩</span>
+    </div>
+
+    <div class="record-grid" id="recordGrid"></div>
+
+    <div class="section-title">
         <h2>更多页面</h2>
         <span>非游戏小工具</span>
     </div>
@@ -286,6 +315,87 @@
     <div class="line"><hr></div>
     纯静态站点 · 双击 index.html 或挂任意静态服务器即可游玩
 </footer>
+    <script>
+        // ===== 统一存档层（与各游戏内联的封装保持一致）=====
+        // 统一 key 前缀 h5games: + 版本号 v1；大厅只读，
+        // localStorage 被禁用/数据损坏时静默降级，绝不影响页面渲染
+        const STORE_PREFIX = 'h5games:';
+        const STORE_VERSION = 1;
+        
+        // 读取存档：没有数据 / 版本不符 / 解析失败一律返回 null
+        function loadStore(key) {
+            try {
+                const raw = localStorage.getItem(STORE_PREFIX + key);
+                if (!raw) return null;
+                const data = JSON.parse(raw);
+                if (!data || data.v !== STORE_VERSION) return null;
+                return data;
+            } catch (e) {
+                return null;
+            }
+        }
+        
+        // 各游戏战绩配置（key 与各游戏内联写入的 key 一致）
+        const RECORDS = [
+            { key: 'snake', name: '贪吃蛇', icon: '🐍', items: [
+                { label: '最高分', field: 'best', suffix: '分' }
+            ]},
+            { key: 'jump', name: '跳一跳', icon: '🦘', items: [
+                { label: '最高分', field: 'best', suffix: '分' }
+            ]},
+            { key: 'match', name: '开心消消乐', icon: '🍓', items: [
+                { label: '最高分', field: 'best', suffix: '分' },
+                { label: '最高等级', field: 'level', suffix: '级' }
+            ]},
+            { key: 'craft', name: '元素合成', icon: '🧪', items: [
+                { label: '已发现', field: 'discovered', suffix: '种' },
+                { label: '成就', field: 'achievements', suffix: '项' }
+            ]},
+            { key: 'craft2', name: '合成大师', icon: '🧬', items: [
+                { label: '已发现', field: 'discovered', suffix: '种' },
+                { label: '成就', field: 'achievements', suffix: '项' }
+            ]},
+            { key: 'fps', name: 'CSGO 克隆', icon: '🔫', items: [
+                { label: '最高分', field: 'best', suffix: '分' },
+                { label: '完成回合', field: 'rounds', suffix: '轮' },
+                { label: '开局', field: 'plays', suffix: '场' }
+            ]},
+            { key: 'sanguo', name: '三国杀', icon: '⚔️', items: [
+                { label: '胜场', field: 'wins', suffix: '胜' },
+                { label: '败场', field: 'losses', suffix: '负' },
+                { label: '连胜', field: 'streak', suffix: '连' }
+            ]}
+        ];
+        
+        // 渲染战绩卡片：没有数据的项目显示占位符，优雅降级不报错
+        function renderRecords() {
+            const grid = document.getElementById('recordGrid');
+            if (!grid) return;
+            
+            const cards = RECORDS.map(cfg => {
+                const record = loadStore(cfg.key) || {};
+                const rows = cfg.items.map(item => {
+                    const v = record[item.field];
+                    const text = (v === undefined || v === null) ? '—' : v + item.suffix;
+                    return '<div class="record-item"><span class="record-label">' + item.label +
+                           '</span><span class="record-value">' + text + '</span></div>';
+                }).join('');
+                
+                return '<div class="record-card"><div class="record-head"><span class="record-icon">' +
+                       cfg.icon + '</span><span class="record-name">' + cfg.name + '</span></div>' +
+                       rows + '</div>';
+            }).join('');
+            
+            grid.innerHTML = cards;
+        }
+        
+        // 页面加载即展示战绩；localStorage 不可用（隐私模式等）时静默跳过
+        try {
+            renderRecords();
+        } catch (e) {
+            // 忽略：页面其余部分不受影响
+        }
+    </script>
 
 </body>
 </html>

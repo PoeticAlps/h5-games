@@ -1057,6 +1057,47 @@
             modal.style.display = 'flex';
         }
         
+        // ===== 统一存档层 =====
+        // 统一 key 前缀 h5games: + 版本号 v1，各游戏内联同一份封装。
+        // 单文件离线运行，localStorage 可能被禁用/配额已满/数据损坏，
+        // 读写一律 try/catch 兜底，失败静默降级，绝不影响游戏本体。
+        const STORE_PREFIX = 'h5games:';
+        const STORE_VERSION = 1;
+        
+        // 读取存档：没有数据 / 版本不符 / 解析失败一律返回 null
+        function loadStore(key) {
+            try {
+                const raw = localStorage.getItem(STORE_PREFIX + key);
+                if (!raw) return null;
+                const data = JSON.parse(raw);
+                if (!data || data.v !== STORE_VERSION) return null;
+                return data;
+            } catch (e) {
+                return null;
+            }
+        }
+        
+        // 写入存档：失败（禁用/配额满）静默忽略
+        function saveStore(key, data) {
+            try {
+                const payload = Object.assign({}, data, { v: STORE_VERSION, t: Date.now() });
+                localStorage.setItem(STORE_PREFIX + key, JSON.stringify(payload));
+                return true;
+            } catch (e) {
+                return false;
+            }
+        }
+        
+        // 记录最佳成绩：只有刷新纪录才写入
+        function recordBest(key, field, value) {
+            const record = loadStore(key) || {};
+            if (value > (record[field] || 0)) {
+                record[field] = value;
+                saveStore(key, record);
+            }
+            return record[field] || 0;
+        }
+        
         // 保存游戏
         function saveGame() {
             const saveData = {
@@ -1064,6 +1105,12 @@
                 achievements: gameData.achievements
             };
             localStorage.setItem('craftingGameSave', JSON.stringify(saveData));
+            
+            // 同步统一存档：图鉴进度（已发现物品数 / 已完成成就数）
+            saveStore('craft', {
+                discovered: gameData.gameState.discoveredItems.length,
+                achievements: gameData.achievements.filter(a => a.completed).length
+            });
         }
         
         // 加载游戏

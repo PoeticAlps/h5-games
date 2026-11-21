@@ -379,6 +379,47 @@
         let isBusy = false;
         let targetScore = 1000;
         
+        // ===== 统一存档层 =====
+        // 统一 key 前缀 h5games: + 版本号 v1，各游戏内联同一份封装。
+        // 单文件离线运行，localStorage 可能被禁用/配额已满/数据损坏，
+        // 读写一律 try/catch 兜底，失败静默降级，绝不影响游戏本体。
+        const STORE_PREFIX = 'h5games:';
+        const STORE_VERSION = 1;
+        
+        // 读取存档：没有数据 / 版本不符 / 解析失败一律返回 null
+        function loadStore(key) {
+            try {
+                const raw = localStorage.getItem(STORE_PREFIX + key);
+                if (!raw) return null;
+                const data = JSON.parse(raw);
+                if (!data || data.v !== STORE_VERSION) return null;
+                return data;
+            } catch (e) {
+                return null;
+            }
+        }
+        
+        // 写入存档：失败（禁用/配额满）静默忽略
+        function saveStore(key, data) {
+            try {
+                const payload = Object.assign({}, data, { v: STORE_VERSION, t: Date.now() });
+                localStorage.setItem(STORE_PREFIX + key, JSON.stringify(payload));
+                return true;
+            } catch (e) {
+                return false;
+            }
+        }
+        
+        // 记录最佳成绩：只有刷新纪录才写入
+        function recordBest(key, field, value) {
+            const record = loadStore(key) || {};
+            if (value > (record[field] || 0)) {
+                record[field] = value;
+                saveStore(key, record);
+            }
+            return record[field] || 0;
+        }
+        
         // 初始化游戏
         function initGame() {
             // 重置游戏状态
@@ -749,6 +790,12 @@
             finalLevelElement.textContent = level;
             gameOverElement.style.display = 'flex';
             startBtn.textContent = '开始游戏';
+            
+            // 写入统一存档：最高分与最高等级
+            const record = loadStore('match') || {};
+            record.best = Math.max(record.best || 0, score);
+            record.level = Math.max(record.level || 0, level);
+            saveStore('match', record);
         }
         
         // 开始游戏

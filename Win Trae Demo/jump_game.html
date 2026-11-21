@@ -252,6 +252,47 @@
             gameOver: false
         };
         
+        // ===== 统一存档层 =====
+        // 统一 key 前缀 h5games: + 版本号 v1，各游戏内联同一份封装。
+        // 单文件离线运行，localStorage 可能被禁用/配额已满/数据损坏，
+        // 读写一律 try/catch 兜底，失败静默降级，绝不影响游戏本体。
+        const STORE_PREFIX = 'h5games:';
+        const STORE_VERSION = 1;
+        
+        // 读取存档：没有数据 / 版本不符 / 解析失败一律返回 null
+        function loadStore(key) {
+            try {
+                const raw = localStorage.getItem(STORE_PREFIX + key);
+                if (!raw) return null;
+                const data = JSON.parse(raw);
+                if (!data || data.v !== STORE_VERSION) return null;
+                return data;
+            } catch (e) {
+                return null;
+            }
+        }
+        
+        // 写入存档：失败（禁用/配额满）静默忽略
+        function saveStore(key, data) {
+            try {
+                const payload = Object.assign({}, data, { v: STORE_VERSION, t: Date.now() });
+                localStorage.setItem(STORE_PREFIX + key, JSON.stringify(payload));
+                return true;
+            } catch (e) {
+                return false;
+            }
+        }
+        
+        // 记录最佳成绩：只有刷新纪录才写入
+        function recordBest(key, field, value) {
+            const record = loadStore(key) || {};
+            if (value > (record[field] || 0)) {
+                record[field] = value;
+                saveStore(key, record);
+            }
+            return record[field] || 0;
+        }
+        
         // Player object
         let player = {
             x: 100,
@@ -315,7 +356,23 @@
         
         // Load high score
         function loadHighScore() {
-            gameState.highScore = parseInt(localStorage.getItem('jumpGameHighScore')) || 0;
+            // 优先读取统一存档；无数据时兼容旧版 jumpGameHighScore 并迁移
+            const record = loadStore('jump');
+            let best = record && record.best ? record.best : 0;
+            
+            if (!best) {
+                try {
+                    const legacy = parseInt(localStorage.getItem('jumpGameHighScore')) || 0;
+                    if (legacy > 0) {
+                        best = legacy;
+                        saveStore('jump', { best: legacy });
+                    }
+                } catch (e) {
+                    // 旧存档读取失败时按 0 处理，不影响游戏
+                }
+            }
+            
+            gameState.highScore = best;
             document.getElementById('high-score-value').textContent = gameState.highScore;
         }
         
@@ -323,7 +380,8 @@
         function saveHighScore() {
             if (gameState.score > gameState.highScore) {
                 gameState.highScore = gameState.score;
-                localStorage.setItem('jumpGameHighScore', gameState.highScore);
+                // 写入统一存档：历史最高分
+                recordBest('jump', 'best', gameState.score);
                 document.getElementById('high-score-value').textContent = gameState.highScore;
             }
         }
