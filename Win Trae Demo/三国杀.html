@@ -748,9 +748,13 @@
             
             // 处理不同类型的牌
             if (card === cardTypes.KILL) {
-                // 杀
-                gameState.enemy.hp -= 1;
-                log(`玩家使用了一张杀，敌人受到1点伤害。`);
+                // 杀（敌人可出闪抵消）
+                if (enemyRespondDodge()) {
+                    log(`玩家使用了一张杀，敌人出闪抵消，未造成伤害。`);
+                } else {
+                    gameState.enemy.hp -= 1;
+                    log(`玩家使用了一张杀，敌人受到1点伤害。`);
+                }
             } else if (card === cardTypes.PEACH) {
                 // 桃
                 gameState.player.hp = Math.min(4, gameState.player.hp + 1);
@@ -773,14 +777,17 @@
                     log(`玩家使用了决斗，自己受到1点伤害。`);
                 }
             } else if (card === cardTypes.ARROW_RAIN) {
-                // 万箭齐发
-                gameState.player.hp -= 1;
-                gameState.enemy.hp -= 1;
-                log(`玩家使用了万箭齐发，双方各受到1点伤害。`);
+                // 万箭齐发（只对其他角色生效，敌人可出闪抵消）
+                if (enemyRespondDodge()) {
+                    log(`玩家使用了万箭齐发，敌人出闪抵消，未受到伤害。`);
+                } else {
+                    gameState.enemy.hp -= 1;
+                    log(`玩家使用了万箭齐发，敌人受到1点伤害。`);
+                }
             } else if (card === cardTypes.THUNDER) {
                 // 闪电
                 const roll = Math.floor(Math.random() * 52) + 1; // 模拟52张牌
-                if (roll >= 2 && roll <= 9 && (roll % 4 === 1)) { // 黑桃2-9
+                if (roll >= 2 && roll <= 9) { // 黑桃2-9，共8种牌面
                     gameState.enemy.hp -= 3;
                     log(`玩家使用了闪电，敌人受到3点伤害！`);
                 } else {
@@ -819,6 +826,20 @@
             
             // 敌方回合
             enemyTurn();
+        }
+        
+        // 敌方响应：出一张「闪」抵消本次伤害
+        // 在敌方手牌中查找「闪」并打出（移入手牌并进入弃牌堆）；没有闪则返回 false
+        function enemyRespondDodge() {
+            const dodgeIndex = gameState.enemy.hand.findIndex(c => c === cardTypes.DODGE);
+            if (dodgeIndex === -1) {
+                log("敌人手中没有闪，无法抵消。");
+                return false;
+            }
+            const dodgeCard = gameState.enemy.hand.splice(dodgeIndex, 1)[0];
+            gameState.discardPile.push(dodgeCard);
+            log("敌人出了一张闪。");
+            return true;
         }
         
         // 敌方回合
