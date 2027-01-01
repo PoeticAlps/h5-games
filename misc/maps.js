@@ -4,7 +4,7 @@
 let map;
 let markers = {};
 
-// 清华大学（主校区）中心坐标
+// 五道口理工学院（主校区）中心坐标
 var campusCenter = [40.0000, 116.3264];
 
 // 具体建筑物位置（更精确的坐标）
@@ -116,7 +116,7 @@ function initMap() {
         fillColor: '#3498db',
         fillOpacity: 0.05,
         weight: 2
-    }).addTo(map).bindPopup('清华大学（主校区）');
+    }).addTo(map).bindPopup('五道口理工学院（主校区）');
 }
 
 // 聚焦到指定标记点
